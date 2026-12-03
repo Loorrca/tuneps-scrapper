@@ -139,6 +139,54 @@ Ce que chaque source publie, mesuré sur le portail :
   offres distinctes, elles ne sont pas fusionnées ;
 - un lot déclaré infructueux est signalé sous le tableau.
 
+### Le dossier de l'avis : cahier des charges et détail
+
+Chaque ligne porte un bouton **Dossier ▾** qui déplie, sous la ligne :
+
+- la **fiche** de l'avis — mode de passation, nature des prix, méthode
+  d'évaluation, dates de dépôt et d'ouverture, validité de l'offre, lieu
+  d'exécution, adresse de réception, prix du cahier des charges ;
+- les **lots**, avec le **budget estimé** de l'acheteur et la caution
+  provisoire de chacun (et leur total) ;
+- pour un appel d'offres, les **produits** : quantité, unité, délai ;
+- les **pièces** : cahier des charges, annexes, chacune téléchargeable. Un PDF
+  s'affiche dans la page, le texte d'un `.docx` aussi (arabe compris).
+
+Une fois le dossier lu, la ligne elle-même affiche un résumé sous le titre :
+« budget estimé 450 000 TND · 2 pièces ».
+
+**Aucune clé USB, aucune connexion, aucun « TUNEPS Local Server ».** Tout
+cela est public sur TUNEPS : le portail télécharge ces fichiers lui-même par
+un simple lien, sans s'identifier. La clé ne sert qu'à ce qui engage la
+société — se connecter, signer et déposer une offre, questionner
+l'acheteur — et rien de cela ne passe par la veille. Revers à connaître : un
+téléchargement anonyme n'apparaît pas dans l'« état de téléchargement » que
+l'acheteur consulte.
+
+Quand les pièces sont récupérées :
+
+- **après chaque analyse** (`./veille run` comme « Actualiser depuis
+  TUNEPS »), pour les avis non écartés dont le délai court encore — les plus
+  urgents d'abord, dans une limite de temps (4 min en ligne de commande,
+  1 min depuis la page) ; le reste passe à l'analyse suivante.
+  `./veille run --no-dossiers` saute cette étape ;
+- tant que le délai court, le dossier est **relu une fois par jour** : un
+  additif ajouté par l'acheteur arrive tout seul, sans retélécharger les
+  pièces déjà là. Une pièce retirée par l'acheteur disparaît aussi ;
+- **au clic** sur « Dossier » pour tout le reste (délai passé, onglet Soumis
+  ou Écartés) ; « actualiser », au bas du panneau, force une relecture.
+
+Les fichiers sont rangés dans `data/dossiers/<avis>/` — `data/` n'est jamais
+versionné. Une pièce de plus de 60 Mo n'est pas rapatriée : un lien renvoie
+vers TUNEPS.
+
+**Écartés : nettoyage automatique.** Le dossier d'un avis écarté — fichiers et
+détail — est effacé **une semaine après sa date limite** (une semaine après
+l'écart s'il n'a pas de date limite) ; le panneau annonce la date. L'avis
+lui-même reste dans l'onglet Écartés : le supprimer le ferait revenir comme
+une nouveauté à l'analyse suivante, e-mail compris. « Remettre en cours »
+avant la date garde tout ; après, le dossier est simplement relu au clic.
+
 ### Y accéder depuis un autre PC du réseau
 
 Par défaut la page n'écoute que sur cette machine. Pour l'ouvrir aux autres
@@ -1282,6 +1330,7 @@ tuneps-scrapper/
 │   ├── matcher.py          normalisation FR/AR/EN + appariement flou
 │   ├── store.py            SQLite : mémoire des avis déjà signalés
 │   ├── results.py          résultats publiés : soumissionnaires, attributaire
+│   ├── dossier.py          dossier d'un avis : détail, pièces, aperçu, purge
 │   ├── market.py           identité des concurrents : normalisation, rapprochement
 │   ├── market_import.py    versement des résultats TUNEPS dans le jeu de données
 │   ├── pricing.py          fourchettes de prix par programmation linéaire
@@ -1299,9 +1348,10 @@ tuneps-scrapper/
 │   ├── test_tls.py         rejoue la panne de certificat et sa réparation
 │   ├── test_web.py         serveur local : onglets, persistance, refus tiers
 │   ├── test_results.py     résultats : lecture du portail, cache, page
+│   ├── test_dossier.py     dossiers : portail rejoué, disque, purge, HTTP, page
 │   ├── test_market.py      prix marché : couverture des fourchettes, API, écran
 │   └── test_deadlines.py   comptes à rebours : page et e-mail d'accord
-├── data/                   base SQLite + journal
+├── data/                   base SQLite, journal, dossiers des avis
 └── reports/                rapports HTML horodatés
 ```
 

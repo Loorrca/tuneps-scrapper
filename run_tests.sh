@@ -10,5 +10,6 @@ cd "$ROOT"
 "$PY" tests/test_tls.py
 "$PY" tests/test_web.py
 "$PY" tests/test_results.py
+"$PY" tests/test_dossier.py
 "$PY" tests/test_market.py
 "$PY" tests/test_deadlines.py

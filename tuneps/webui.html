@@ -137,6 +137,46 @@
   .why{font-size:11.5px;color:var(--warn)}
   .res-meta{font-size:11.5px;color:var(--ink-3);margin-top:9px}
 
+  /* --- dossier (cahier des charges) -------------------------------------- */
+  .dos-btn.open{border-color:var(--accent);color:var(--accent)}
+  .dos-sum{margin-top:4px;font-size:12px;color:var(--ink-3)}
+  .dos-sum b{font-weight:650;color:var(--ink-2)}
+  .dos-row td{background:var(--line-soft);padding:0}
+  .dos-panel{padding:14px 16px 16px;display:flex;flex-direction:column;gap:14px}
+  .dos-panel h4{margin:0 0 7px;font-size:12px;text-transform:uppercase;
+                letter-spacing:.04em;color:var(--ink-2)}
+  .dos-cols{display:grid;grid-template-columns:minmax(250px,1fr) minmax(320px,1.5fr);gap:14px;
+            align-items:start}
+  @media (max-width:900px){ .dos-cols{grid-template-columns:1fr} }
+  dl.dos-info{margin:0;display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;
+              font-size:12.5px;background:var(--panel);border:1px solid var(--line);
+              border-radius:8px;padding:10px 12px}
+  dl.dos-info dt{color:var(--ink-3)}
+  dl.dos-info dd{margin:0;color:var(--ink)}
+  table.bidders.dos-t{width:100%}
+  .dos-t .sub{display:block;font-size:11.5px;color:var(--ink-3);unicode-bidi:plaintext}
+  .dos-t td.nm{unicode-bidi:plaintext}
+  .dos-t tr.tot td{font-weight:650;border-top:1px solid var(--line)}
+  .dos-t td.act{white-space:nowrap;text-align:right}
+  .dos-t td.act a,.dos-t td.act button{font-size:12px;padding:4px 9px;margin-left:5px}
+  .dos-t td.act a{display:inline-block;border:1px solid var(--line);border-radius:7px;
+                  color:var(--ink);text-decoration:none;background:var(--panel)}
+  .dos-t td.act a:hover{border-color:var(--ink-3)}
+  .dos-t tr.sel td{background:var(--accent-soft)}
+  .dos-prev{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .dos-prev-head{display:flex;gap:10px;align-items:center;padding:8px 12px;
+                 border-bottom:1px solid var(--line);font-size:12.5px;color:var(--ink-2)}
+  .dos-prev-head .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;
+                     white-space:nowrap;unicode-bidi:plaintext}
+  .dos-prev-head button{font-size:12px;padding:3px 9px}
+  /* unicode-bidi:plaintext donne à CHAQUE ligne sa propre direction : une
+     ligne arabe s'aligne à droite, la suivante en français à gauche. */
+  pre.dos-text{margin:0;padding:12px 14px;max-height:62vh;overflow:auto;white-space:pre-wrap;
+               unicode-bidi:plaintext;text-align:start;font-family:inherit;font-size:13px;
+               line-height:1.6;color:var(--ink)}
+  iframe.dos-pdf{width:100%;height:72vh;border:0;display:block;background:#fff}
+  .dos-meta{font-size:11.5px;color:var(--ink-3)}
+
   /* --- Prix marché ------------------------------------------------------ */
   .nav{display:flex;gap:4px;background:var(--panel);border:1px solid var(--line);
        border-radius:9px;padding:3px}
@@ -277,7 +317,8 @@
 "use strict";
 const $ = s => document.querySelector(s);
 const state = { all: [], tab: "pending", sort: "deadline_at", dir: 1, lastAction: null,
-                open: new Set(), details: {} };
+                open: new Set(), details: {},
+                dosOpen: new Set(), dossiers: {}, preview: {} };
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
   ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
@@ -369,10 +410,13 @@ function rowHtml(n){
   else if(d === 0){ jm = "aujourd'hui"; cls = "urgent"; }
   else { jm = "J-" + d; cls = d <= 3 ? "urgent" : d <= 7 ? "soon" : ""; }
 
-  const acts = state.tab === "pending"
+  const isOpen = state.dosOpen.has(n.uid);
+  const dosBtn = `<button class="dos-btn${isOpen ? " open" : ""}" data-dos="${esc(n.uid)}"
+      aria-expanded="${isOpen}">Dossier ${isOpen ? "▴" : "▾"}</button>`;
+  const acts = dosBtn + (state.tab === "pending"
     ? `<button class="act-done" data-uid="${esc(n.uid)}" data-to="done">Soumis</button>
        <button class="act-del"  data-uid="${esc(n.uid)}" data-to="deleted">Écarter</button>`
-    : `<button data-uid="${esc(n.uid)}" data-to="pending">Remettre en cours</button>`;
+    : `<button data-uid="${esc(n.uid)}" data-to="pending">Remettre en cours</button>`);
 
   const ar = n.title_ar && n.title_ar !== n.title_fr
     ? `<div class="ar" dir="auto">${esc(n.title_ar)}</div>` : "";
@@ -385,12 +429,194 @@ function rowHtml(n){
     <td><div class="title"><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.title_fr || n.title_ar || "(sans intitulé)")}</a></div>
       ${ar}
       <div class="kw"><span class="pill ${esc(n.confidence)}">${n.confidence === "high" ? "forte" : "à vérifier"}</span>
-        &nbsp;${esc((n.terms || []).join(", "))}</div></td>
+        &nbsp;${esc((n.terms || []).join(", "))}</div>${dossierSummary(n)}</td>
     <td class="buyer">${esc(n.buyer)}</td>
     <td class="dl"><div class="d">${esc((n.published_at || "").slice(0, 10))}</div></td>
     <td class="res-cell">${resultCell(n)}</td>
     <td class="actions">${acts}</td>
-  </tr>${resultPanel(n)}`;
+  </tr>${resultPanel(n)}${dossierPanel(n)}`;
+}
+
+/* --- Dossier : détail TUNEPS + cahier des charges --------------------------
+   La ligne porte un résumé (budget estimé, nombre de pièces) ; le bouton
+   « Dossier » déplie le détail complet sous la ligne. */
+const amount = (v, cur) => (v === null || v === undefined || v === "") ? "—"
+  : Number(v).toLocaleString("fr-FR", { maximumFractionDigits: 3 }) + " " + (cur || "TND");
+
+function fileSize(b){
+  if(!b && b !== 0) return "";
+  if(b < 1024) return b + " o";
+  if(b < 1048576) return Math.round(b / 1024) + " Ko";
+  return (b / 1048576).toFixed(1).replace(".", ",") + " Mo";
+}
+
+function dossierSummary(n){
+  const s = n.dossier;
+  if(!s) return "";
+  const parts = [];
+  if(s.budget_total) parts.push(`budget estimé <b>${amount(s.budget_total, s.currency)}</b>`);
+  parts.push(s.n_files ? `${s.n_files} pièce${s.n_files > 1 ? "s" : ""}` : "aucune pièce");
+  if(!s.ok) parts.push(`<span class="why">incomplet</span>`);
+  return `<div class="dos-sum">${parts.join(" · ")}</div>`;
+}
+
+// Date à laquelle le dossier d'un avis écarté sera effacé (miroir de
+// dossier.purge : une semaine après l'échéance).
+function purgeDate(n){
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(n.deadline_at || "");
+  if(!m) return "";
+  const d = new Date(+m[1], +m[2] - 1, +m[3] + 7);
+  return d.toLocaleDateString("fr-FR");
+}
+
+function dossierPanel(n){
+  if(!state.dosOpen.has(n.uid)) return "";
+  const wrap = inner => `<tr class="dos-row"><td colspan="7"><div class="dos-panel">${inner}</div></td></tr>`;
+  const d = state.dossiers[n.uid];
+  if(!d) return wrap(`<div class="res-none">Récupération du dossier sur TUNEPS…</div>`);
+  if(d.error && !d.uid) return wrap(`<span class="why">${esc(d.error)}</span>`);
+  const u = encodeURIComponent(n.uid);
+
+  const info = (d.info || []).length
+    ? `<dl class="dos-info">${d.info.map(p =>
+        `<dt>${esc(p.k)}</dt><dd dir="auto">${esc(p.v)}</dd>`).join("")}</dl>`
+    : `<div class="res-none">Fiche indisponible.</div>`;
+
+  let lots = `<div class="res-none">Aucun lot publié.</div>`;
+  if((d.lots || []).length){
+    const rows = d.lots.map(l => `<tr>
+        <td class="num">${esc(l.lot)}</td>
+        <td class="nm">${esc(l.name)}${l.desc ? `<span class="sub">${esc(l.desc)}</span>` : ""}</td>
+        <td class="num">${amount(l.budget, l.currency)}</td>
+        <td class="num">${l.guarantee ? amount(l.guarantee, l.guarantee_currency) : "—"}</td>
+      </tr>`).join("");
+    const tot = d.lots.length > 1 && d.budget_total
+      ? `<tr class="tot"><td></td><td>Total</td><td class="num">${amount(d.budget_total, d.currency)}</td><td></td></tr>` : "";
+    lots = `<table class="bidders dos-t"><thead><tr><th class="num">Lot</th><th>Objet</th>
+        <th class="num">Budget estimé</th><th class="num">Caution provisoire</th></tr></thead>
+        <tbody>${rows}${tot}</tbody></table>`;
+  }
+
+  const prods = (d.products || []).length
+    ? `<div><h4>Produits</h4><table class="bidders dos-t"><thead><tr><th class="num">Lot</th>
+        <th>Produit</th><th class="num">Quantité</th><th>Unité</th><th>Délai</th></tr></thead><tbody>`
+      + d.products.map(p => `<tr><td class="num">${esc(p.lot)}</td><td class="nm">${esc(p.name)}</td>
+          <td class="num">${p.qty === null ? "—" : Number(p.qty).toLocaleString("fr-FR")}</td>
+          <td>${esc(p.unit)}</td>
+          <td>${p.delivery_days ? esc(p.delivery_days) + " j" : ""}${p.delivery_end
+               ? ` <span class="muted">(${esc(p.delivery_end)})</span>` : ""}</td></tr>`).join("")
+      + `</tbody></table></div>` : "";
+
+  const pv = state.preview[n.uid];
+  const files = (d.files || []).length
+    ? `<table class="bidders dos-t"><thead><tr><th class="num">N°</th><th>Type</th><th>Pièce</th>
+        <th class="num">Taille</th><th></th></tr></thead><tbody>`
+      + d.files.map((f, i) => {
+          let act;
+          if(f.stored){
+            act = `<a href="/api/dossier/file?uid=${u}&i=${i}" download>Télécharger</a>`
+              + (f.ext === "pdf" || f.ext === "docx"
+                 ? `<button data-prev="${esc(n.uid)}" data-i="${i}">Aperçu</button>` : "");
+          } else if(f.too_large){
+            act = `<span class="why">trop volumineux</span> <a href="${esc(n.url)}" target="_blank" rel="noopener">TUNEPS</a>`;
+          } else {
+            act = `<span class="why">${esc(f.error || "non téléchargé")}</span>`;
+          }
+          return `<tr class="${pv && pv.i === i ? "sel" : ""}"><td class="num">${esc(f.seq)}</td>
+            <td>${esc(f.kind)}${f.mod_seq && f.mod_seq !== "00" ? ` <span class="chip">modif. ${esc(f.mod_seq)}</span>` : ""}</td>
+            <td class="nm">${esc(f.name)}</td><td class="num">${fileSize(f.size)}</td>
+            <td class="act">${act}</td></tr>`;
+        }).join("") + `</tbody></table>`
+    : `<div class="res-none">TUNEPS ne publie aucune pièce pour cet avis.</div>`;
+
+  let preview = "";
+  if(pv && d.files && d.files[pv.i]){
+    const f = d.files[pv.i];
+    let body;
+    if(pv.kind === "pdf"){
+      body = `<iframe class="dos-pdf" title="${esc(f.name)}"
+                src="/api/dossier/file?uid=${u}&i=${pv.i}&inline=1"></iframe>`;
+    } else if(pv.loading){
+      body = `<div class="res-panel res-none">Lecture du document…</div>`;
+    } else if(pv.error){
+      body = `<div class="res-panel"><span class="why">${esc(pv.error)}</span></div>`;
+    } else {
+      body = `<pre class="dos-text">${esc(pv.text || "(document sans texte)")}</pre>`
+        + (pv.truncated ? `<div class="res-panel res-none">Aperçu tronqué — téléchargez le document pour la suite.</div>` : "");
+    }
+    preview = `<div class="dos-prev"><div class="dos-prev-head">
+        <span class="nm">${esc(f.name)}</span>
+        <a href="/api/dossier/file?uid=${u}&i=${pv.i}" download>Télécharger</a>
+        <button data-prev-close="${esc(n.uid)}">Fermer l'aperçu</button></div>${body}</div>`;
+  }
+
+  const warn = (d.errors || []).length
+    ? `<div class="warnbox">Dossier incomplet — ${d.errors.map(esc).join(" · ")}</div>` : "";
+  const purge = n.status === "deleted" && purgeDate(n)
+    ? ` · écarté : dossier effacé le ${purgeDate(n)}` : "";
+
+  return wrap(`${warn}
+    <div class="dos-cols">
+      <div><h4>Fiche</h4>${info}</div>
+      <div><h4>Lots</h4>${lots}</div>
+    </div>
+    ${prods}
+    <div><h4>Pièces du dossier</h4>${files}</div>
+    ${preview}
+    <div class="dos-meta">Récupéré le ${esc((d.fetched_at || "").replace("T", " ").slice(0, 16))}${purge}
+      · <a href="${esc(n.url)}" target="_blank" rel="noopener">ouvrir sur TUNEPS</a>
+      · <button class="res-btn" data-dos-force="${esc(n.uid)}">actualiser</button></div>`);
+}
+
+async function fetchDossier(uid, force, btn){
+  const n = state.all.find(x => x.uid === uid);
+  if(btn){ btn.disabled = true; btn.textContent = "actualisation…"; }
+  try{
+    const d = await api("/api/dossier", {
+      method: "POST", body: JSON.stringify({ uid, force: !!force })
+    });
+    state.dossiers[uid] = d;
+    if(n) n.dossier = { fetched_at: d.fetched_at, ok: !!d.ok,
+                        n_files: (d.files || []).filter(f => f.stored).length,
+                        budget_total: d.budget_total, currency: d.currency };
+    if(force) delete state.preview[uid];
+    showError(null);
+  }catch(e){
+    state.dossiers[uid] = { error: "Dossier indisponible : " + e.message };
+  }
+  render();
+}
+
+function toggleDossier(uid){
+  if(state.dosOpen.has(uid)){ state.dosOpen.delete(uid); render(); return; }
+  state.dosOpen.add(uid);
+  render();                                   // affiche « Récupération… »
+  if(!state.dossiers[uid] || state.dossiers[uid].error) fetchDossier(uid, false);
+}
+
+async function previewFile(uid, i){
+  const d = state.dossiers[uid];
+  const f = d && d.files && d.files[i];
+  if(!f) return;
+  const cur = state.preview[uid];
+  if(cur && cur.i === i){ delete state.preview[uid]; render(); return; }   // second clic : ferme
+  if(f.ext === "pdf"){ state.preview[uid] = { i, kind: "pdf" }; render(); return; }
+  state.preview[uid] = { i, kind: "text", loading: true };
+  render();
+  let next;
+  try{
+    const t = await api(`/api/dossier/text?uid=${encodeURIComponent(uid)}&i=${i}`);
+    next = { i, kind: "text", text: t.text, truncated: t.truncated };
+  }catch(e){
+    let msg = e.message;
+    try{ msg = JSON.parse(msg).error || msg; }catch(_){ /* texte brut */ }
+    next = { i, kind: "text", error: "Aperçu impossible : " + msg };
+  }
+  // entre-temps l'utilisateur a pu fermer l'aperçu ou en ouvrir un autre
+  const now = state.preview[uid];
+  if(!now || now.i !== i || !now.loading) return;
+  state.preview[uid] = next;
+  render();
 }
 
 // La colonne « résultat » n'a de sens que pour les dossiers déposés : c'est
@@ -533,6 +759,15 @@ document.addEventListener("click", ev => {
   const open = ev.target.closest("button[data-open]");
   if(open){ toggleResult(open.dataset.open); return; }
 
+  const dos = ev.target.closest("button[data-dos]");
+  if(dos){ toggleDossier(dos.dataset.dos); return; }
+  const dosForce = ev.target.closest("button[data-dos-force]");
+  if(dosForce){ fetchDossier(dosForce.dataset.dosForce, true, dosForce); return; }
+  const prev = ev.target.closest("button[data-prev]");
+  if(prev){ previewFile(prev.dataset.prev, +prev.dataset.i); return; }
+  const prevClose = ev.target.closest("button[data-prev-close]");
+  if(prevClose){ delete state.preview[prevClose.dataset.prevClose]; render(); return; }
+
   const btn = ev.target.closest("button[data-uid]");
   if(btn){ setStatus(btn.dataset.uid, btn.dataset.to); return; }
 });
@@ -634,8 +869,11 @@ $("#refresh").addEventListener("click", async () => {
   b.disabled = true; b.textContent = "Analyse en cours…";
   try{
     const d = await api("/api/refresh", { method: "POST", body: "{}" });
-    toast(`${d.scanned} avis analysés · ${d.new_hits} nouveauté(s).`);
+    toast(`${d.scanned} avis analysés · ${d.new_hits} nouveauté(s)`
+          + (d.dossiers ? ` · ${d.dossiers} dossier(s) récupéré(s).` : "."));
     await load();
+    // les panneaux ouverts sont relus : l'analyse a pu rafraîchir leur dossier
+    state.dosOpen.forEach(uid => fetchDossier(uid, false));
   }catch(e){ showError("Analyse impossible : " + e.message); }
   finally{ b.disabled = false; b.textContent = "Actualiser depuis TUNEPS"; }
 });

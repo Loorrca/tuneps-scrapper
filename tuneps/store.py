@@ -47,6 +47,19 @@ CREATE TABLE IF NOT EXISTS results (
     detail         TEXT
 );
 
+-- Dossier d'un avis : détail TUNEPS + pièces rapatriées dans data/dossiers/<uid>/
+-- (voir tuneps/dossier.py). Table nouvelle : CREATE IF NOT EXISTS suffit, même
+-- sur une base ancienne.
+CREATE TABLE IF NOT EXISTS dossiers (
+    uid          TEXT PRIMARY KEY,
+    fetched_at   TEXT NOT NULL,
+    ok           INTEGER NOT NULL DEFAULT 0,
+    n_files      INTEGER NOT NULL DEFAULT 0,
+    budget_total REAL,
+    currency     TEXT NOT NULL DEFAULT '',
+    detail       TEXT
+);
+
 -- ---------------------------------------------------------------------------
 -- Module « Prix marché » : reconstitution des prix unitaires des concurrents
 -- à partir des montants globaux qu'ils déposent.
@@ -287,6 +300,75 @@ class Store:
                 "winner_declared": bool(r["winner_declared"]),
             }
         return out
+
+    # ------------------------------------------------------------------
+    # Dossiers : détail et pièces de l'avis (tuneps/dossier.py)
+    # ------------------------------------------------------------------
+    def notice(self, uid: str) -> sqlite3.Row | None:
+        return self.db.execute("SELECT * FROM notices WHERE uid = ?", (uid,)).fetchone()
+
+    def save_dossier(self, uid: str, detail: dict) -> None:
+        n_files = sum(1 for f in detail.get("files") or [] if f.get("stored"))
+        self.db.execute(
+            """INSERT INTO dossiers (uid, fetched_at, ok, n_files, budget_total, currency, detail)
+               VALUES (?,?,?,?,?,?,?)
+               ON CONFLICT(uid) DO UPDATE SET
+                 fetched_at = excluded.fetched_at, ok = excluded.ok,
+                 n_files = excluded.n_files, budget_total = excluded.budget_total,
+                 currency = excluded.currency, detail = excluded.detail""",
+            (uid, _now(), 1 if detail.get("ok") else 0, n_files,
+             detail.get("budget_total"), detail.get("currency") or "",
+             json.dumps(detail, ensure_ascii=False)))
+        self.db.commit()
+
+    def get_dossier(self, uid: str) -> dict | None:
+        row = self.db.execute("SELECT * FROM dossiers WHERE uid = ?", (uid,)).fetchone()
+        if row is None:
+            return None
+        try:
+            detail = json.loads(row["detail"] or "{}")
+        except Exception:  # noqa: BLE001
+            detail = {}
+        detail["uid"] = uid
+        detail["fetched_at"] = row["fetched_at"]
+        return detail
+
+    def delete_dossier(self, uid: str) -> None:
+        self.db.execute("DELETE FROM dossiers WHERE uid = ?", (uid,))
+        self.db.commit()
+
+    def dossier_flags(self) -> dict[str, dict]:
+        """Résumé par avis pour la liste : sans le détail, qui peut être long."""
+        return {r["uid"]: {"fetched_at": r["fetched_at"], "ok": bool(r["ok"]),
+                           "n_files": r["n_files"], "budget_total": r["budget_total"],
+                           "currency": r["currency"]}
+                for r in self.db.execute(
+                    "SELECT uid, fetched_at, ok, n_files, budget_total, currency "
+                    "FROM dossiers")}
+
+    def dossiers_to_fetch(self, now: str, stale_before: str, limit: int) -> list[sqlite3.Row]:
+        """Avis non écartés dont le délai court encore et dont le dossier manque,
+        est incomplet, ou date de plus d'un jour. Les manquants d'abord, puis par
+        échéance croissante.
+
+        `now` au format des échéances ('AAAA-MM-JJ HH:MM:SS') ; `stale_before`
+        au format de fetched_at ('AAAA-MM-JJTHH:MM:SS')."""
+        return list(self.db.execute(
+            """SELECT n.* FROM notices n LEFT JOIN dossiers d ON d.uid = n.uid
+                WHERE n.status <> 'deleted'
+                  AND (n.deadline_at IS NULL OR n.deadline_at = '' OR n.deadline_at >= ?)
+                  AND (d.uid IS NULL OR d.ok = 0 OR d.fetched_at < ?)
+                ORDER BY CASE WHEN d.uid IS NULL THEN 0 ELSE 1 END,
+                         CASE WHEN n.deadline_at IS NULL OR n.deadline_at = '' THEN 1 ELSE 0 END,
+                         n.deadline_at ASC
+                LIMIT ?""", (now, stale_before, int(limit))))
+
+    def dossier_purge_candidates(self) -> list[sqlite3.Row]:
+        """Avis écartés qui ont encore un dossier — la date est jugée par l'appelant."""
+        return list(self.db.execute(
+            """SELECT n.uid, n.number, n.deadline_at, n.status_at
+                 FROM notices n JOIN dossiers d ON d.uid = n.uid
+                WHERE n.status = 'deleted'"""))
 
     # ------------------------------------------------------------------
     # Prix marché : articles

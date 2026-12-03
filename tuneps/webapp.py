@@ -12,6 +12,9 @@ Points d'entrée :
   POST /api/status        {"uid": …, "status": "pending|done|deleted"}
   POST /api/refresh       relance une analyse TUNEPS et renvoie le bilan
   POST /api/result        {"uid": …} interroge TUNEPS pour le résultat d'un avis
+  POST /api/dossier       {"uid": …, "force": bool} détail + pièces de l'avis
+  GET  /api/dossier/file  ?uid=&i=[&inline=1] une pièce (inline : PDF seulement)
+  GET  /api/dossier/text  ?uid=&i= texte d'une pièce .docx, pour l'aperçu
 """
 
 from __future__ import annotations
@@ -20,12 +23,15 @@ import base64
 import hmac
 import json
 import logging
+import shutil
 import socket
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, quote, urlparse
+
+from . import dossier as dossier_mod
 
 log = logging.getLogger(__name__)
 
@@ -83,6 +89,36 @@ class Handler(BaseHTTPRequestHandler):
     def _store(self):
         from .store import Store
         return Store(self.cfg.db_path)
+
+    def _dossier_root(self) -> Path:
+        return Path(self.cfg.db_path).parent / "dossiers"
+
+    def _dossier_client(self):
+        return dossier_mod.DossierClient(
+            timeout=self.cfg.request_timeout, verify_ssl=self.cfg.verify_ssl,
+            ca_cache=Path(self.cfg.db_path).parent / "tuneps-ca.pem")
+
+    def _send_file(self, path: Path, ctype: str, disposition: str, framable: bool) -> None:
+        """Envoie une pièce du disque par blocs (un cahier des charges peut
+        peser des dizaines de Mo). `framable` autorise l'affichage dans un cadre
+        de NOTRE page seulement — c'est l'aperçu PDF ; tout le reste garde DENY."""
+        size = path.stat().st_size
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(size))
+        self.send_header("Content-Disposition", disposition)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if framable:
+            self.send_header("X-Frame-Options", "SAMEORIGIN")
+            self.send_header("Content-Security-Policy", "frame-ancestors 'self'")
+        else:
+            self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.end_headers()
+        self._responded = True
+        with open(path, "rb") as fh:
+            shutil.copyfileobj(fh, self.wfile, 256 * 1024)
 
     def _guard(self) -> bool:
         """
@@ -212,10 +248,12 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 runs = st.last_runs(1)
                 flags = st.result_flags()
+                dflags = st.dossier_flags()
                 notices = []
                 for r in st.list_notices():
                     d = _row_to_dict(r)
                     d["result"] = flags.get(d["uid"])   # None = jamais vérifié
+                    d["dossier"] = dflags.get(d["uid"])  # None = pas encore récupéré
                     notices.append(d)
                 return self._json(200, {
                     "notices": notices,
@@ -237,7 +275,52 @@ class Handler(BaseHTTPRequestHandler):
                 })
             finally:
                 st.close()
+
+        if path in ("/api/dossier/file", "/api/dossier/text"):
+            return self._dossier_get(path)
         return self._json(404, {"error": "introuvable"})
+
+    # ------------------------------------------------------------------
+    def _dossier_get(self, path: str) -> None:
+        """Une pièce d'un dossier, ou son texte. Désignée par son RANG dans la
+        liste enregistrée, jamais par un nom : rien de ce que le navigateur
+        envoie ne devient un chemin sur le disque."""
+        q = parse_qs(urlparse(self.path).query)
+        uid = (q.get("uid") or [""])[0]
+        try:
+            index = int((q.get("i") or ["-1"])[0])
+        except ValueError:
+            return self._json(400, {"error": "indice invalide"})
+        st = self._store()
+        try:
+            detail = st.get_dossier(uid)
+        finally:
+            st.close()
+        found = dossier_mod.file_path(self._dossier_root(), detail, index) if detail else None
+        if not found:
+            return self._json(404, {"error": "pièce introuvable"})
+        p, f = found
+
+        if path == "/api/dossier/text":
+            if f.get("ext") != "docx":
+                return self._json(415, {"error": "aperçu texte disponible pour les .docx seulement"})
+            try:
+                text, truncated = dossier_mod.docx_text(p)
+            except Exception as e:  # noqa: BLE001
+                log.warning("Aperçu impossible (%s) : %s", f.get("name"), e)
+                return self._json(422, {"error": f"document illisible : {e}"})
+            return self._json(200, {"text": text, "truncated": truncated})
+
+        name = f.get("name") or p.name
+        ascii_name = (name.encode("ascii", "replace").decode("ascii")
+                      .replace('"', "").replace("\\", "").replace("?", "_"))
+        inline = (q.get("inline") or [""])[0] == "1" and f.get("ext") == "pdf"
+        disposition = (f'{"inline" if inline else "attachment"}; filename="{ascii_name}"; '
+                       f"filename*=UTF-8''{quote(name)}")
+        # Seul le PDF est servi pour affichage, et sous son vrai type : tout le
+        # reste part en téléchargement, jamais interprété par le navigateur.
+        ctype = "application/pdf" if inline else "application/octet-stream"
+        return self._send_file(p, ctype, disposition, framable=inline)
 
     # ------------------------------------------------------------------
     def _observations(self, st, competitor_id: int) -> list:
@@ -467,6 +550,33 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 st.close()
 
+        if path == "/api/dossier":
+            uid = str(body.get("uid") or "")
+            force = bool(body.get("force"))
+            st = self._store()
+            try:
+                row = st.notice(uid)
+                if row is None:
+                    return self._json(404, {"error": "avis inconnu"})
+                previous = st.get_dossier(uid)
+                if previous is not None and not force:
+                    previous["cached"] = True
+                    return self._json(200, previous)
+                d = dossier_mod.build(row, self._dossier_root(), self._dossier_client(),
+                                      previous=previous)
+                st.save_dossier(uid, d)
+                d = st.get_dossier(uid) or d          # porte fetched_at
+                log.info("Dossier %s : %d pièce(s), %s", row["number"],
+                         sum(1 for f in d.get("files", []) if f.get("stored")),
+                         "complet" if d.get("ok") else "incomplet")
+                d["cached"] = False
+                return self._json(200, d)
+            except Exception as e:  # noqa: BLE001
+                log.exception("Récupération du dossier")
+                return self._json(500, {"error": str(e)})
+            finally:
+                st.close()
+
         # --- Prix marché ------------------------------------------------
         if path.startswith("/api/market/"):
             st = self._store()
@@ -520,12 +630,22 @@ class Handler(BaseHTTPRequestHandler):
             st.end_run(run_id, len(notices), matched, new_hits, ok=True, detail="interface web")
             log.info("Analyse web : %d avis, %d correspondances, %d nouveautés",
                      len(notices), matched, new_hits)
-            return {"scanned": len(notices), "matched": matched, "new_hits": new_hits}
         except Exception as e:
             st.end_run(run_id, 0, 0, 0, ok=False, detail=str(e))
+            st.close()
             raise
+        # Dossiers des avis ouverts : borné dans le temps, et jamais une cause
+        # d'échec de l'analyse elle-même, déjà enregistrée ci-dessus.
+        got = {"fetched": 0}
+        try:
+            got = dossier_mod.prefetch(st, self._dossier_root(),
+                                       dossier_mod.DossierClient(client=client), budget_s=60)
+        except Exception:  # noqa: BLE001
+            log.exception("Dossiers après l'analyse web")
         finally:
             st.close()
+        return {"scanned": len(notices), "matched": matched, "new_hits": new_hits,
+                "dossiers": got.get("fetched", 0)}
 
 
 def lan_addresses() -> list[str]:

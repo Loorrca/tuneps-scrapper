@@ -133,6 +133,24 @@ def cmd_run(args) -> int:
     print(f"Rapport : {latest}")
     if rows and not sent:
         print("E-mail non envoyé (désactivé, non configuré, ou erreur — voir le journal).")
+
+    # Dossiers (cahiers des charges) des avis ouverts. APRÈS l'e-mail et après
+    # end_run : si cette étape traîne ou que systemd coupe l'exécution, la
+    # notification est partie et l'analyse est déjà enregistrée comme réussie.
+    if not args.no_dossiers:
+        from . import dossier
+        try:
+            got = dossier.prefetch(store, cfg.db_path.parent / "dossiers",
+                                   dossier.DossierClient(
+                                       timeout=cfg.request_timeout, verify_ssl=cfg.verify_ssl,
+                                       ca_cache=cfg.db_path.parent / "tuneps-ca.pem"),
+                                   budget_s=240)
+            if got["fetched"] or got["purged"]:
+                print(f"Dossiers : {got['fetched']} récupéré(s)"
+                      + (f", {got['incomplete']} incomplet(s)" if got["incomplete"] else "")
+                      + (f", {got['purged']} purgé(s)" if got["purged"] else ""))
+        except Exception:  # noqa: BLE001
+            log.exception("Récupération des dossiers")
     store.close()
     return 0
 
@@ -215,7 +233,14 @@ def cmd_web(args) -> int:
 
     cfg = config_mod.load(args.config)
     setup_logging(cfg.log_path, args.verbose)
-    Store(cfg.db_path).close()          # crée/migre la base avant de servir
+    st = Store(cfg.db_path)             # crée/migre la base avant de servir
+    try:                                # écartés échus depuis une semaine : dossiers effacés
+        from . import dossier
+        dossier.purge(st, cfg.db_path.parent / "dossiers")
+    except Exception:  # noqa: BLE001
+        log.exception("Purge des dossiers")
+    finally:
+        st.close()
     host = args.host or cfg.web_host
     port = args.port or cfg.web_port
     webapp.serve(cfg, host=host, port=port, open_browser=not args.no_browser)
@@ -280,6 +305,8 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--no-email", action="store_true", help="produire le rapport sans envoyer d'e-mail")
     r.add_argument("--resend-all", type=int, metavar="N",
                    help="réenvoyer les N derniers avis retenus (ne modifie pas l'état)")
+    r.add_argument("--no-dossiers", action="store_true",
+                   help="ne pas rapatrier les cahiers des charges après l'analyse")
     r.set_defaults(func=cmd_run)
 
     t = sub.add_parser("test-email", help="envoyer un message de test")
