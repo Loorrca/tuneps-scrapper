@@ -330,14 +330,14 @@ class Handler(BaseHTTPRequestHandler):
                 for o in st.observations(competitor_id)]
 
     def _estimate(self, st, competitor_id: int, dispersion=None,
-                  halflife=None) -> dict:
+                  halflife=None, robust: bool = True) -> dict:
         """Intervalles de prix d'un concurrent. Isolé pour être testable."""
         from .pricing import solve, HALFLIFE_MONTHS
         arts = [a["id"] for a in st.articles()]
         return solve(self._observations(st, competitor_id), arts,
                      competitor_id=competitor_id, dispersion=dispersion,
-                     halflife=HALFLIFE_MONTHS if halflife is None else halflife
-                     ).as_dict()
+                     halflife=HALFLIFE_MONTHS if halflife is None else halflife,
+                     robust=robust).as_dict()
 
     def _market(self, action: str, body: dict, st) -> None:
         """Routes /api/market/<action>. `st` est fermé par l'appelant."""
@@ -463,11 +463,14 @@ class Handler(BaseHTTPRequestHandler):
             disp = None if disp in (None, "") else float(disp)
             hl = body.get("halflife")
             hl = None if hl in (None, "") else float(hl)
+            # passe 0 active sauf demande explicite contraire
+            robust = body.get("robust") is not False
             cid = body.get("competitor_id")
             targets = ([int(cid)] if cid
                        else [c["id"] for c in st.competitors() if c["n_obs"]])
             return self._json(200, {"estimates":
-                                    [self._estimate(st, c, disp, hl) for c in targets]})
+                                    [self._estimate(st, c, disp, hl, robust)
+                                     for c in targets]})
 
         if action == "predict":
             from .pricing import predict, HALFLIFE_MONTHS
@@ -479,13 +482,14 @@ class Handler(BaseHTTPRequestHandler):
             disp = None if disp in (None, "") else float(disp)
             hl = body.get("halflife")
             hl = HALFLIFE_MONTHS if hl in (None, "") else float(hl)
+            robust = body.get("robust") is not False
             arts = [a["id"] for a in st.articles()]
             out = []
             for c in st.competitors():
                 if not c["n_obs"]:
                     continue
                 r = predict(self._observations(st, c["id"]), arts, qty,
-                            dispersion=disp, halflife=hl)
+                            dispersion=disp, halflife=hl, robust=robust)
                 r.update({"competitor_id": c["id"], "name": c["name"],
                           "is_us": c["is_us"]})
                 out.append(r)

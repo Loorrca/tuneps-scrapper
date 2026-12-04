@@ -153,6 +153,7 @@ def run() -> int:
         fails.append("aucune observation : devrait être infaisable et le dire")
 
     fails += _rares()
+    fails += _hors_norme()
     fails += _temps()
     fails += _generique()
     fails += _names()
@@ -211,7 +212,9 @@ def _rares() -> list[str]:
         fails.append(f"n effectif {n_eff} : les marchés qu'un article rare "
                      "explique à lui seul doivent sortir aussi")
 
-    est = solve(obs, arts, halflife=None)
+    # mécanisme testé seul : la passe 0 pourrait écarter un marché et rendre
+    # rare un article vu deux fois, ce qui fausserait l'attendu calculé ici
+    est = solve(obs, arts, halflife=None, robust=False)
     if set(est.rare) != uniques:
         fails.append(f"articles rares mal identifiés : {sorted(est.rare)} "
                      f"au lieu de {sorted(uniques)}")
@@ -242,6 +245,105 @@ def _rares() -> list[str]:
              and r.low - 1e-6 <= true[r.article_id] <= r.high + 1e-6)
     if ok < len(freq) * 0.9:
         fails.append(f"resserrer a cassé la couverture : {ok}/{len(freq)}")
+    return fails
+
+
+def _hors_norme() -> list[str]:
+    """Passe 0 : quelques marchés atypiques ne doivent plus fixer la dispersion.
+
+    Le cas réel (déc. 2026) : un concurrent régulier à ±5 % qui, sur quelques
+    marchés, chiffre deux fois et demie son tarif. Sans la passe 0, ces
+    marchés imposent ±150 % à tout le reste.
+    """
+    fails: list[str] = []
+    true, obs = synth(40, 0.05, seed=7)
+    atypiques = {3, 11, 19, 30}
+    sales = [Observation(o.tender_id, o.label, o.qty,
+                         o.amount * (2.5 if o.tender_id in atypiques else 1.0))
+             for o in obs]
+
+    brut = solve(sales, ARTS, robust=False)
+    if brut.dispersion < 0.5:
+        fails.append(f"témoin : sans passe 0 la dispersion devrait exploser, "
+                     f"elle vaut {brut.dispersion:.2f}")
+    if brut.set_aside or brut.n_kept != len(sales):
+        fails.append("robust=False ne doit rien écarter")
+
+    est = solve(sales, ARTS)
+    ecartes = {a["tender_id"] for a in est.set_aside}
+    if not atypiques <= ecartes:
+        fails.append(f"marchés atypiques non écartés : {sorted(atypiques - ecartes)}")
+    if len(ecartes - atypiques) > 2:
+        fails.append(f"trop de marchés normaux écartés : {sorted(ecartes - atypiques)}")
+    if est.n_kept != len(sales) - len(ecartes):
+        fails.append(f"n_kept incohérent : {est.n_kept}")
+    if not est.dispersion < 0.15:
+        fails.append(f"dispersion après passe 0 : {est.dispersion:.2f}, attendu ~0,05")
+    ok, seen = coverage(true, est)
+    if ok < seen * 0.9:
+        fails.append(f"couverture après passe 0 : {ok}/{seen}")
+    for a in est.set_aside:
+        if not (a["deviation"] > 0.5 and a["expected"] < a["amount"]):
+            fails.append(f"marché écarté mal décrit : {a}")
+
+    # données exactes ou petit jeu : rien à écarter
+    _, exactes = synth(40, 0.0, seed=8)
+    if solve(exactes, ARTS).set_aside:
+        fails.append("données exactes : rien ne devrait être écarté")
+    _, petit = synth(6, 0.05, seed=9)
+    petit = [Observation(o.tender_id, o.label, o.qty,
+                         o.amount * (3 if o.tender_id == 0 else 1)) for o in petit]
+    if solve(petit, ARTS).set_aside:
+        fails.append("6 marchés : pas d'écart typique, rien ne doit être écarté")
+
+    # plafond : la moitié des marchés « atypiques », ce n'est plus une exception
+    moitie = [Observation(o.tender_id, o.label, o.qty,
+                          o.amount * (2.5 if o.tender_id % 2 else 1.0)) for o in obs]
+    e_m = solve(moitie, ARTS)
+    if len(e_m.set_aside) > int(pricing.TRIM_MAX_SHARE * len(moitie)):
+        fails.append(f"plafond dépassé : {len(e_m.set_aside)} marchés écartés")
+
+    # un article vu seulement dans des marchés écartés doit le dire
+    rnd = random.Random(12)
+    p = {1: 10.0, 2: 30.0, 3: 5.0}
+    lot = []
+    for i in range(30):
+        q = {1: float(rnd.randint(20, 200)), 3: float(rnd.randint(10, 100))}
+        if i % 3 == 0:
+            q[2] = float(rnd.randint(5, 40))
+        lot.append(Observation(i, f"m{i}", q, sum(v * p[a] for a, v in q.items())
+                               * (1 + rnd.uniform(-0.04, 0.04))))
+    # l'article 4 n'apparaît que dans deux marchés chiffrés au tiers du tarif :
+    # aucun prix ≥ 0 de l'article 4 ne peut les expliquer
+    for j in (100, 101):
+        q = {1: 100.0, 3: 50.0, 4: 10.0}
+        lot.append(Observation(j, f"m{j}", q,
+                               (100 * p[1] + 50 * p[3]) / 3))
+    e_a = solve(lot, [1, 2, 3, 4], halflife=None)
+    if {a["tender_id"] for a in e_a.set_aside} != {100, 101}:
+        fails.append(f"article caché : écartés {[a['tender_id'] for a in e_a.set_aside]}")
+    if e_a.aside_only != [4]:
+        fails.append(f"aside_only : {e_a.aside_only}, attendu [4]")
+    r4 = next(r for r in e_a.ranges if r.article_id == 4)
+    if r4.n_obs or r4.low is not None:
+        fails.append("un article vu seulement dans des marchés écartés n'a pas de fourchette")
+
+    # le simulateur suit la même règle : fourchette juste ET plus étroite
+    q = {2: 100.0, 5: 40.0, 9: 250.0}
+    vrai = sum(v * true[a] for a, v in q.items())
+    p_r = predict(sales, ARTS, q)
+    p_b = predict(sales, ARTS, q, robust=False)
+    if p_r["low"] is None or not (p_r["low"] <= vrai <= p_r["high"]):
+        fails.append(f"prédiction robuste : {vrai:.0f} hors de [{p_r['low']} ; {p_r['high']}]")
+    elif not (p_r["high"] - p_r["low"]) < (p_b["high"] - p_b["low"]) / 3:
+        fails.append("prédiction robuste : la fourchette devrait être bien plus étroite")
+    if p_r["set_aside"] < len(atypiques):
+        fails.append(f"prédiction : {p_r['set_aside']} marchés écartés")
+
+    d = est.as_dict()
+    for k in ("robust", "n_kept", "set_aside", "aside_only"):
+        if k not in d:
+            fails.append(f"as_dict sans « {k} »")
     return fails
 
 

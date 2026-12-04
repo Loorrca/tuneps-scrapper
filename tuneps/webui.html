@@ -884,7 +884,7 @@ $("#refresh").addEventListener("click", async () => {
 const M = { articles: [], competitors: [], tenders: [], our: {},
             view: "tenders", estimates: null, dispersion: "",
             form: null, loaded: false, sim: null,
-            halflife: 6, imp: null, impBusy: false, impDeep: false,
+            halflife: 6, robust: true, imp: null, impBusy: false, impDeep: false,
             since: "2026-05", onlyTodo: false };
 
 const fmt = n => Number(n).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
@@ -1192,6 +1192,18 @@ function dispersionControl(){
           value="${M.halflife}" class="inp" style="width:70px;margin:0 5px;
           text-align:right"> mois</label>
       <span class="muted">0 = toutes les observations à égalité</span>
+    </div>
+    <h3 style="margin-top:18px">Marchés hors norme</h3>
+    <p class="hint">Un même concurrent chiffre parfois un marché très loin de son
+      tarif habituel : petite commande, échantillon exigé, acheteur qu'il ne veut
+      pas vraiment, erreur de saisie. Sans précaution, ce seul marché fixe la
+      dispersion de tous les autres et les fourchettes deviennent inutilisables.
+      Mis de côté, il reste listé sous la carte du concurrent : les fourchettes
+      décrivent alors son tarif habituel.</p>
+    <div class="actions-row" style="margin-top:0">
+      <label class="chk"><input type="checkbox" id="rb-on"
+        ${M.robust ? "checked" : ""}> mettre de côté les marchés hors norme</label>
+      <span class="muted">au plus un quart des marchés, jamais sur un petit historique</span>
     </div></div>`;
 }
 
@@ -1208,7 +1220,9 @@ function estimateCard(e){
 
   const rows = e.ranges.map(r => {
     if(!r.n_obs) return `<tr><td>${esc(artName(r.article_id))}</td>
-      <td class="num muted">0</td><td colspan="${showOurs ? 5 : 4}" class="muted">jamais observé</td></tr>`;
+      <td class="num muted">0</td><td colspan="${showOurs ? 5 : 4}" class="muted">${
+        (e.aside_only || []).includes(r.article_id)
+          ? "vu seulement dans des marchés mis de côté" : "jamais observé"}</td></tr>`;
     const rel = r.low > 0 ? (r.high - r.low) / r.low : null;
     const cls = rel === null ? "" : rel < 0.5 ? "tight" : rel > 2 ? "wide" : "";
     let ourCell = "";
@@ -1255,10 +1269,23 @@ function estimateCard(e){
         ${e.binding.length > 6 ? `<span class="chip">+${e.binding.length - 6}</span>` : ""}</p>`
     : "";
 
+  const aside = e.set_aside || [];
+  const horsNorme = aside.length
+    ? `<p class="hint" style="margin-top:12px">${aside.length} marché(s) mis de côté —
+        chiffrés loin de son tarif habituel (écart typique ±${pct(aside[0].typical)}).
+        Ils n'entrent pas dans les fourchettes ; entre parenthèses, son montant
+        comparé à son tarif habituel :
+        ${aside.slice(0, 12).map(a =>
+          `<span class="chip">${esc(a.label)} (${a.gap === null ? "tarif nul"
+            : (a.gap >= 0 ? "+" : "−") + Math.abs(a.gap * 100).toFixed(0) + " %"})</span>`).join("")}
+        ${aside.length > 12 ? `<span class="chip">+${aside.length - 12}</span>` : ""}</p>`
+    : "";
+
   const rares = (e.rare || []).filter(a => e.ranges.some(r => r.article_id === a));
   return `<div class="card">
     <h3>${esc(c.name)}${c.is_us ? " — votre société" : ""}</h3>
-    <p class="hint">${e.n_obs} marché(s) · plancher mesuré ±${pct(e.tolerance)} ·
+    <p class="hint">${e.n_obs} marché(s)${aside.length
+        ? ` dont ${aside.length} mis de côté` : ""} · plancher mesuré ±${pct(e.tolerance)} ·
       dispersion retenue <b>±${pct(e.dispersion)}</b> (${esc(e.dispersion_source)})
       · ${e.k_eff} inconnue(s) pour ${e.n_eff} équation(s) utiles
       ${e.halflife ? `· demi-vie ${e.halflife} mois` : "· sans poids du temps"}</p>
@@ -1271,7 +1298,7 @@ function estimateCard(e){
       <th>Article</th><th class="num">Marchés</th><th class="num">Prix min</th>
       <th class="num">Prix max</th><th class="num">Précision</th>
       ${showOurs ? "<th class='num'>Votre prix</th>" : ""}
-      <th>Fourchette</th></tr></thead><tbody>${rows}</tbody></table>${bind}</div>`;
+      <th>Fourchette</th></tr></thead><tbody>${rows}</tbody></table>${bind}${horsNorme}</div>`;
 }
 
 function renderEstimates(){
@@ -1542,6 +1569,11 @@ async function saveArticles(){
   finally{ b.disabled = false; }
 }
 
+function readRobust(){
+  const el = $("#rb-on");
+  return el ? el.checked : M.robust;
+}
+
 function readHalflife(){
   const el = $("#hl-val");
   if(!el) return M.halflife;
@@ -1566,9 +1598,11 @@ async function runEstimate(){
   const d = readDispersion();
   M.dispersion = d === null ? "" : d;
   M.halflife = readHalflife();
+  M.robust = readRobust();
   try{
     const r = await api("/api/market/estimate", { method: "POST",
-      body: JSON.stringify({ dispersion: d, halflife: M.halflife }) });
+      body: JSON.stringify({ dispersion: d, halflife: M.halflife,
+                             robust: M.robust }) });
     M.estimates = r.estimates;
     showError(null);
   }catch(e){
@@ -1587,7 +1621,7 @@ async function runSim(){
   try{
     const r = await api("/api/market/predict", { method: "POST",
       body: JSON.stringify({ items, dispersion: readDispersion(),
-                             halflife: M.halflife }) });
+                             halflife: M.halflife, robust: M.robust }) });
     M.sim = r.predictions;
     showError(null);
     renderSimulator();

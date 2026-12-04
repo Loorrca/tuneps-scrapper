@@ -21,7 +21,27 @@ prix compatibles avec tout ce qu'on a observé**, et on en publie les bornes.
 
 La méthode
 ----------
-Deux passes de programmation linéaire.
+Trois passes de programmation linéaire.
+
+Passe 0 — les marchés hors norme. Constaté en décembre 2026 sur 76 cahiers
+dépouillés : le même concurrent chiffre le même drapeau 1x1,5 m entre 11,5 et
+36 DT d'un marché à l'autre (petite commande, échantillon exigé, acheteur
+qu'il ne veut pas vraiment, erreur de saisie…). La passe 1 cherche un tarif
+qui explique TOUS les montants : un seul marché atypique y fixe la dispersion
+de tout le reste, et les fourchettes deviennent inexploitables (±75 %).
+
+On ajuste donc d'abord en norme 1 — le tarif qui explique le mieux le gros des
+marchés, insensible aux extrêmes — et on mesure l'écart typique (médiane des
+écarts, hors ceux que l'ajustement annule mécaniquement). Un marché dont
+l'écart dépasse TRIM_FACTOR fois cet écart typique est mis de côté, au plus
+TRIM_MAX_SHARE des marchés, et jamais sur un petit jeu de données où cet
+écart typique ne veut rien dire. Les passes 1 et 2 travaillent sur le reste.
+
+Ce que cela change : les fourchettes décrivent le tarif HABITUEL du
+concurrent, pas ses écarts ponctuels. Les marchés mis de côté sont publiés
+(`set_aside`) — c'est là qu'il a chiffré autrement, et c'est une information
+en soi. Sur des données au bruit régulier, rien ou presque n'est écarté : les
+garanties de couverture ci-dessous tiennent comme avant (testé).
 
 Passe 1 — cohérence. On cherche le plus petit écart relatif t tel que les
 prix puissent reproduire tous les montants observés à t près :
@@ -108,6 +128,23 @@ HALFLIFE_MONTHS = 6.0
 # Une observation très ancienne doit peser peu, pas disparaître : sans plafond,
 # son poids explose et elle cesse de contraindre quoi que ce soit.
 MAX_WEIGHT = 8.0
+
+# Passe 0 (marchés hors norme). Un marché est mis de côté si son écart dépasse
+# TRIM_FACTOR fois l'écart typique. Calibré sur les 76 cahiers de décembre
+# 2026 : à 3 la dispersion de Tex Banner passe de 75 % à 14 % en écartant 9
+# marchés sur 48 ; à 4 elle remonte à 21 % pour 5 écartés. Sur un bruit
+# uniforme simulé, 0 à 2 marchés sur 40 sont écartés.
+TRIM_FACTOR = 3.0
+# jamais plus d'un quart des marchés : au-delà ce ne sont plus des exceptions,
+# c'est le tarif qui n'existe pas, et il faut le voir dans la dispersion
+TRIM_MAX_SHARE = 0.25
+# écart typique plancher : sur des données presque exactes, la médiane tend
+# vers zéro et le moindre écart deviendrait « hors norme »
+TRIM_FLOOR = 0.01
+# il faut des marchés en plus des inconnues pour qu'un écart typique existe :
+# un ajustement qui a autant d'inconnues que d'équations reproduit tout
+TRIM_MIN_OBS = 8
+TRIM_MIN_SLACK = 4
 
 # Marge numérique : figer t exactement à sa valeur optimale rend parfois la
 # passe 2 infaisable à cause des arrondis flottants.
@@ -220,12 +257,18 @@ class Estimate:
     ranges: list[ArticleRange] = field(default_factory=list)
     binding: list[dict] = field(default_factory=list)   # marchés qui forcent t
     point: dict[int, float] = field(default_factory=dict)  # une solution possible
+    robust: bool = False            # passe 0 appliquée
+    n_kept: int = 0                 # marchés retenus après la passe 0
+    set_aside: list[dict] = field(default_factory=list)  # marchés hors norme
+    aside_only: list[int] = field(default_factory=list)  # articles vus seulement là
     error: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "competitor_id": self.competitor_id,
             "n_obs": self.n_obs,
+            "robust": self.robust, "n_kept": self.n_kept,
+            "set_aside": self.set_aside, "aside_only": self.aside_only,
             "feasible": self.feasible,
             "tolerance": self.tolerance,
             "dispersion": self.dispersion,
@@ -303,25 +346,111 @@ def _bounds_at(obs: Sequence[Observation], arts: Sequence[int], t: float,
     return A, b
 
 
+def _l1_fit(obs: Sequence[Observation], arts: Sequence[int],
+            w: Sequence[float]) -> tuple[list[float], list[float]] | None:
+    """Passe 0 : le tarif qui explique le mieux le GROS des marchés.
+
+    Variables : [p_1 … p_k, e_1 … e_n]. On minimise Σ eᵢ sous
+    |Σ_j q_ij·p_j − Tᵢ| ≤ eᵢ·Tᵢ·wᵢ. La somme des écarts, contrairement au
+    maximum de la passe 1, ne laisse pas un marché extrême tirer tout le
+    tarif à lui. Renvoie le tarif et les écarts relatifs signés, divisés par
+    le poids du temps (un vieux marché a droit à plus d'écart).
+    """
+    linprog = _linprog()
+    Q = _matrix(obs, arts)
+    n, k = len(obs), len(arts)
+    A, b = [], []
+    for i, (row, o, wi) in enumerate(zip(Q, obs, w)):
+        e = [0.0] * n
+        e[i] = -float(o.amount) * float(wi)
+        A.append(row + e);                  b.append(float(o.amount))
+        A.append([-v for v in row] + e);    b.append(-float(o.amount))
+    res = linprog(c=[0.0] * k + [1.0] * n, A_ub=A, b_ub=b,
+                  bounds=[(0, None)] * (k + n), method="highs")
+    if not res.success:
+        return None
+    p = [float(v) for v in res.x[:k]]
+    resid = []
+    for row, o, wi in zip(Q, obs, w):
+        got = sum(q * pj for q, pj in zip(row, p))
+        resid.append((got - float(o.amount)) / (float(o.amount) * float(wi)))
+    return p, resid
+
+
+def set_aside(obs: Sequence[Observation], arts: Sequence[int],
+              w: Sequence[float]) -> tuple[list[int], list[dict]]:
+    """Indices des marchés retenus, et description de ceux mis de côté.
+
+    Rien n'est écarté sur un petit jeu de données : avec presque autant
+    d'inconnues que de marchés, l'ajustement reproduit tout et il n'existe pas
+    d'écart typique auquel comparer.
+    """
+    every = list(range(len(obs)))
+    n_eff, k_eff = effective_df(obs, arts)
+    if len(obs) < TRIM_MIN_OBS or n_eff - k_eff < TRIM_MIN_SLACK:
+        return every, []
+    fit = _l1_fit(obs, arts, w)
+    if fit is None:
+        return every, []
+    p, resid = fit
+    ecarts = sorted(abs(r) for r in resid)
+    # L'ajustement en norme 1 annule exactement l'écart d'environ k marchés :
+    # ces zéros ne disent rien de la dispersion. La médiane se prend sur les
+    # autres, sinon elle tombe à zéro dès que k approche n/2.
+    j = min(len(ecarts) - 1, k_eff + (len(ecarts) - k_eff) // 2)
+    typique = max(ecarts[j], TRIM_FLOOR)
+    seuil = TRIM_FACTOR * typique
+    plafond = int(TRIM_MAX_SHARE * len(obs))
+    hors = sorted((i for i in every if abs(resid[i]) > seuil),
+                  key=lambda i: -abs(resid[i]))[:plafond]
+    point = dict(zip(arts, p))
+    aside = []
+    for i in hors:
+        o = obs[i]
+        got = o.total(point)
+        aside.append({"tender_id": o.tender_id, "label": o.label,
+                      "amount": o.amount, "expected": got,
+                      # même définition que la passe 1 (rapportée au montant)
+                      "deviation": abs(got - o.amount) / o.amount,
+                      # lecture humaine : « +150 % » = 2,5 fois son tarif habituel
+                      "gap": (o.amount - got) / got if got > 0 else None,
+                      "typical": typique})
+    keep = [i for i in every if i not in set(hors)]
+    return keep, aside
+
+
 def solve(observations: Iterable[Observation], articles: Sequence[int],
           competitor_id: int = 0, min_tolerance: float = 0.0,
           dispersion: float | None = None, safety: float = SAFETY,
           halflife: float | None = HALFLIFE_MONTHS,
-          today: "dt.date | None" = None) -> Estimate:
-    """Intervalles de prix d'un concurrent. Ne lève pas, sauf si scipy manque."""
+          today: "dt.date | None" = None, robust: bool = True) -> Estimate:
+    """Intervalles de prix d'un concurrent. Ne lève pas, sauf si scipy manque.
+
+    `robust` : passe 0, les marchés hors norme sont mis de côté (voir l'en-tête).
+    """
     obs = [o for o in observations if o.amount and o.amount > 0 and o.qty]
     arts = list(articles)
-    est = Estimate(competitor_id=competitor_id, n_obs=len(obs))
+    est = Estimate(competitor_id=competitor_id, n_obs=len(obs), robust=robust)
+    w = weights(obs, halflife, today)
+    est.halflife = float(halflife or 0.0)
 
-    # combien de marchés contraignent chaque article
+    if robust and obs:
+        keep, est.set_aside = set_aside(obs, arts, w)
+        ecartes = [obs[i] for i in range(len(obs)) if i not in set(keep)]
+        obs, w = [obs[i] for i in keep], [w[i] for i in keep]
+    else:
+        ecartes = []
+    est.n_kept = len(obs)
+
+    # combien de marchés RETENUS contraignent chaque article
     counts = {a: sum(1 for o in obs if o.qty.get(a, 0)) for a in arts}
     est.ranges = [ArticleRange(article_id=a, n_obs=counts[a]) for a in arts]
+    est.aside_only = [a for a in arts if not counts[a]
+                      and any(o.qty.get(a, 0) for o in ecartes)]
     if not obs:
         est.error = "aucune observation"
         return est
 
-    w = weights(obs, halflife, today)
-    est.halflife = float(halflife or 0.0)
     ph1 = _phase1(obs, arts, min_tolerance, w)
     if ph1 is None:
         # Ne devrait pas arriver : p = 0 et t = 1 satisfont toujours les
@@ -380,28 +509,35 @@ def predict(observations: Iterable[Observation], articles: Sequence[int],
             qty: dict[int, float], min_tolerance: float = 0.0,
             dispersion: float | None = None, safety: float = SAFETY,
             halflife: float | None = HALFLIFE_MONTHS,
-            today: "dt.date | None" = None) -> dict[str, Any]:
+            today: "dt.date | None" = None, robust: bool = True
+            ) -> dict[str, Any]:
     """Fourchette du montant qu'un concurrent déposerait sur cette composition.
 
     On optimise la SOMME sur le domaine, pas les articles un par un : sommer
     les intervalles individuels ignorerait les liens entre prix et donnerait
-    une fourchette exagérément large.
+    une fourchette exagérément large. Avec `robust`, même passe 0 que solve() :
+    la fourchette est celle de son tarif habituel.
     """
     obs = [o for o in observations if o.amount and o.amount > 0 and o.qty]
     arts = list(articles)
     out: dict[str, Any] = {"low": None, "high": None, "n_obs": len(obs),
                            "tolerance": 0.0, "dispersion": dispersion or 0.0,
-                           "error": "", "unconstrained": []}
+                           "error": "", "unconstrained": [], "set_aside": 0}
     if not obs:
         out["error"] = "aucune observation pour ce concurrent"
         return out
+
+    w = weights(obs, halflife, today)
+    if robust:
+        keep, aside = set_aside(obs, arts, w)
+        obs, w = [obs[i] for i in keep], [w[i] for i in keep]
+        out["set_aside"] = len(aside)
 
     # Un article demandé que le concurrent n'a jamais chiffré rend la borne
     # haute arbitraire : on le signale au lieu de sortir un chiffre inventé.
     seen = {a for o in obs for a, q in o.qty.items() if q}
     out["unconstrained"] = [a for a, q in qty.items() if q and a not in seen]
 
-    w = weights(obs, halflife, today)
     if dispersion is None:
         ph1 = _phase1(obs, arts, min_tolerance, w)
         if ph1 is None:
