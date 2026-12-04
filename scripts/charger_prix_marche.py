@@ -22,16 +22,26 @@ CONVENTIONS RETENUES — à relire avant d'ajouter des marchés à la main
   motif (national, ville, pays étranger) ne sont PAS distingués. C'est un choix
   : le distinguer multiplierait les inconnues sans multiplier les équations.
 - « Drapeau bureau PM » (petit drapeau de bureau, quelques dinars) et
-  « Drapeau + support/socle bois » (~200-280 DT) sont deux articles DISTINCTS.
-  Les confondre faisait exploser la dispersion — c'est l'erreur que le modèle
-  a signalée lui-même.
+  l'article 10 (~200-280 DT) sont deux articles DISTINCTS. Les confondre
+  faisait exploser la dispersion — c'est l'erreur que le modèle a signalée
+  lui-même.
+- Article 10 « Drapeau présidentiel satin + socle » : le drapeau de cérémonie
+  en satin, à cravate et frange, sur pied (bois, inox, métal doré) — celui des
+  réunions officielles. « Fanion à cravate avec socle », « raya sur pied »,
+  « drapeau avec support » : c'est le même article (précisé par Hamma, déc.
+  2026). L'ancien article 14 « fanion satin + cravate » faisait doublon.
+- Oriflammes distinguées par LONGUEUR : 4 = 1,5 m, 14 = 2 m, 23 = 3 m. Sans
+  longueur indiquée, c'est 1,5 m. Une 1 m x 0,5 va avec 1,5 m ; une
+  2,5 m x 0,7 avec 3 m (surface plus proche). Les mélanger donnait des
+  fourchettes ±44 % : la plupart des anciens cahiers étaient des 3 m.
 - Marchés écartés volontairement : lots multiples (composition non
   attribuable à un lot), avis en réalité dominés par du linge d'hôpital, des
   parapluies ou des travaux, et (lot 3) les cahiers dont le produit sort du
   standard ou dont la composition est incertaine : satin à motif découpé
-  cousu, maille micro-perforée, drapeaux imprimés, fanions brodés, fiche
-  technique de tissu imposée (STT), taille du drapeau non précisée, unité de
-  guirlande douteuse.
+  cousu, maille micro-perforée, drapeaux imprimés, fiche technique de tissu
+  imposée (STT), taille du drapeau non précisée, unité de guirlande douteuse.
+  Les cahiers aux spécifications extravagantes qui restent dans le jeu sont
+  mis de côté par l'estimateur (passe 0), pas ici.
 - Article 13 « Drapeau moyen (~1x0.7m) » : 1x0.7, 1x0.75, 1.1x0.75, 1.2x0.8.
   Courant dans les commandes des écoles et des CRDA, trop petit pour 1x1.5.
 - Drapeau 3x4 / 4x3 : article 21 existant (« drapeau 3/4 »), vu une seule
@@ -39,8 +49,10 @@ CONVENTIONS RETENUES — à relire avant d'ajouter des marchés à la main
 - Guirlande sans longueur indiquée : 10 m par guirlande, comme convenu. Quand
   le cahier donne la longueur (5 m, 6 m, 25 m), c'est elle qui compte.
 
-Relancer ce script ne crée pas de doublon : les couples (avis, lot) déjà
-présents sont ignorés.
+Relancer ce script ne crée pas de doublon. Les marchés qu'il a lui-même versés
+(reconnus à leur note) sont remis à jour s'ils ont changé ici — c'est ainsi
+qu'une correction de composition atteint la base du Pi. Un marché saisi à la
+main ou importé de TUNEPS sous le même avis n'est jamais touché.
 
     ./veille ... non ; lancer directement :
     python3 scripts/charger_prix_marche.py            # base de config.yaml
@@ -58,16 +70,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tuneps import config as config_mod          # noqa: E402
 from tuneps.store import Store                   # noqa: E402
 
-# --- catalogue d'articles (ids 1..12) --------------------------------------
+# --- catalogue d'articles -------------------------------------------------
 
 
 
 
-ART={1:"Drapeau 1x1.5m",2:"Drapeau 2x1.5m",3:"Drapeau grand (3x2/1.5x3)",4:"Oriflamme",
+ART={1:"Drapeau 1x1.5m",2:"Drapeau 2x1.5m",3:"Drapeau grand (3x2/1.5x3)",4:"Oriflamme 1.5m",
  5:"Guirlande petit 30/20 (m)",6:"Drapeau bureau PM",7:"Petit drapeau (papier/<=0.75m)",
- 8:"Banderole / lafta",9:"Guirlande grand 40/30 (m)",10:"Drapeau + support/socle bois",
+ 8:"Banderole / lafta",9:"Guirlande grand 40/30 (m)",10:"Drapeau présidentiel satin + socle",
  11:"Cadre bois + drapeau",12:"Porte-drapeau mural",
- 13:"Drapeau moyen (~1x0.7m)"}
+ 13:"Drapeau moyen (~1x0.7m)",14:"Oriflamme 2m",23:"Oriflamme 3m"}
 ARTS=list(ART)
 N={"0430915E":"Saidi Mohamed","0722616T":"souad zakhama","0879426D":"COTUFAD","1086786Z":"TEX BANNER",
  "1295596J":"ste arraya","1333127X":"MAISON BOUZID","1411444V":"ZCOM PRINT","1488253H":"FEKI",
@@ -96,17 +108,17 @@ N={"0430915E":"Saidi Mohamed","0722616T":"souad zakhama","0879426D":"COTUFAD","1
 T=[
  ("705",{1:400,5:50,4:10},{"0430915E":3277.581,"0722616T":2990,"0879426D":3710.025,"1086786Z":6898.906,
    "1295596J":3773.966,"1411444V":7145.295,"1488253H":6959.001,"1754185Z":9579.5,"1831441D":3610},"2025-01-15"),
- ("100261",{1:50,5:5000,4:600},{"0430915E":10071.922,"0879426D":8474.477,"1086786Z":13220.9,
+ ("100261",{1:50,5:5000,23:600},{"0430915E":10071.922,"0879426D":8474.477,"1086786Z":13220.9,
    "1295596J":10696.91,"1498518V":8178,"1890938D":11490.164},"2025-11-15"),
- ("101281",{1:200,2:200,4:200,5:2000},{"0430915E":8413.3,"0879426D":6840,"1086786Z":10576.6,
+ ("101281",{1:200,2:200,5:2000,4:200},{"0430915E":8413.3,"0879426D":6840,"1086786Z":10576.6,
    "1295596J":8845.8,"1498518V":6120,"1890938D":13461.28},"2025-11-15"),
- ("303204",{1:100,2:50,3:2,5:5000,4:1000,7:70},{"0430915E":14668.529,"0879426D":13635.86,
+ ("303204",{1:100,2:50,3:2,5:5000,7:70,23:1000},{"0430915E":14668.529,"0879426D":13635.86,
    "1295596J":14529.769,"1333127X":16839.1,"1498518V":13259.932,"1890938D":14662.218},"2026-03-15"),
- ("401470",{1:240,2:100,5:8000,4:150},{"0879426D":15170,"1086786Z":14134.13,"1295596J":10384.31,
+ ("401470",{1:240,2:100,5:8000,23:150},{"0879426D":15170,"1086786Z":14134.13,"1295596J":10384.31,
    "1333127X":18720,"1498518V":13030.5,"1890938D":41405.455},"2026-04-15"),
  ("500092",{10:6,1:20},{"0430915E":2235.534,"0879426D":2034,"1086786Z":1706.698,"1295596J":1716.719,
    "1333127X":2230,"1890938D":7319.571},"2026-05-15"),
- ("1010667",{8:50,2:100,1:100,4:400,9:6000},{"0430915E":14122.325,"0722616T":15315,"1086786Z":19712.94,
+ ("1010667",{8:50,2:100,1:100,9:6000,14:400},{"0430915E":14122.325,"0722616T":15315,"1086786Z":19712.94,
    "1295596J":11525.53,"1890938D":34758.948,"1962692Z":11138.45},"2026-10-15"),
  ("300288",{1:15,7:10,5:50,6:7},{"0430915E":443.501,"0879426D":386.5,"1333127X":370,"1562293L":498.7,
    "1766633R":991,"1890938D":621.983},"2026-03-15"),
@@ -122,28 +134,31 @@ T=[
    "1295596J":4242.707,"1333127X":7067.172,"1562293L":6128.5},"2025-03-15"),
  ("302827",{6:5,10:2,11:2},{"1086786Z":1724.723,"1378663L":1521.008},"2025-03-15"),
  ("401553",{1:20},{"1086786Z":288.46},"2025-04-15"),
- ("404346",{1:100,2:50,3:2,5:5000,4:1000,7:70},{"0293404S":20047.692,"0430915E":16023.611,
+ ("404346",{1:100,2:50,3:2,5:5000,7:70,23:1000},{"0293404S":20047.692,"0430915E":16023.611,
    "0722616T":13839,"1086786Z":20887.219,"1295596J":12972.347,"1498518V":12211.5,"1890938D":15849.455},"2025-04-15"),
  ("701383",{1:150,12:3},{"0430915E":1298.052,"0722616T":1695,"1890938D":5128.507},"2025-07-15"),
- ("802673",{1:120,2:100,5:4000,4:100},{"1086786Z":9903.66,"1295596J":5817.2,"1498518V":6612},"2025-08-15"),
+ ("802673",{1:120,2:100,5:4000,23:100},{"1086786Z":9903.66,"1295596J":5817.2,"1498518V":6612},"2025-08-15"),
  ("1004296",{1:20,6:20,10:6},{"1295596J":2043.174,"1671944G":2237.2,"1890938D":2908.598},"2025-10-15"),
  # --- 2e lot de cahiers lus (déc. 2026) ---
  ("S20250700757",{1:50},{"0430915E":691.093,"1498518V":803.25,"1890938D":841.33},"2025-07-15"),
  ("S20251005747",{1:20},{"0430915E":300.475,"0879426D":183.987,"1086786Z":384.608,"1890938D":360.57},"2025-10-15"),
  ("S20251101320",{2:50},{"0430915E":1111.758,"1086786Z":1442.3,"1498518V":714,"1890938D":1802.85},"2025-11-15"),
  ("S20251200571",{1:45},{"0430915E":676.069,"0879426D":449.996,"1044599S":2274.09,"1086786Z":865.35,"1498518V":517.5},"2025-12-15"),
- ("S20260102016",{1:40,2:8,3:36,4:120,5:1500},{"0430915E":4815.966,"0879426D":4060.058,"1295596J":4312.417},"2026-01-15"),
+ ("S20260102016",{1:40,2:8,3:36,5:1500,14:120},{"0430915E":4815.966,"0879426D":4060.058,"1295596J":4312.417},"2026-01-15"),
  ("S20260102539",{1:70,6:10},{"0879426D":1049.967,"1333127X":1382.185,"1369302L":5729.85,"1890938D":1261.995},"2026-01-15"),
  ("S20260204009",{5:5000,1:20,3:4},{"0879426D":3703.952,"1295596J":3557.624,"1333127X":4200},"2026-02-15"),
- ("S20260207019",{3:202,2:200,5:2500,1:100,4:200},{"0430915E":28254.265,"0879426D":30785.099,"1333127X":47595.24},"2026-02-15"),
+ ("S20260207019",{3:202,2:200,5:2500,1:100,14:100,23:100},{"0430915E":28254.265,"0879426D":30785.099,"1333127X":47595.24},"2026-02-15"),
  ("S20260207826",{1:30},{"0879426D":300,"1333127X":480,"1562293L":428.4,"1890938D":1406.223},"2026-02-15"),
  ("S20260301523",{1:50},{"0430915E":450.713,"0879426D":459.999,"1044599S":1071,"1086786Z":721.15,"1333127X":540.855,"1766633R":1041.25,"1890938D":901.425,"B1687922011":661.045},"2026-03-15"),
  # --- 3e lot (déc. 2026) : cahiers lus y compris scans manuscrits ; dates = date limite ---
+ ("S20260803972",{10:5},{"1086786Z":5047.98,"1890938D":7211.4,"1962692Z":3990.308},"2026-09-08"),
+ ("S20260902310",{10:5},{"0430915E":7632.065,"0879426D":8292.0,"1444271W":3272.5,"1890938D":7608.027,"1962692Z":6009.5},"2026-09-17"),
+ ("S20260902706",{10:10,11:5},{"0430915E":8924.108,"0879426D":5999.999,"1086786Z":7211.4,"1295596J":4927.79,"1890938D":9975.77,"1962692Z":6129.69},"2026-09-23"),
  ("S20261100710",{8:50,9:30000,1:100},{"0430915E":14113.325,"0879426D":38255.0,"1086786Z":29161.2,"1333127X":40090.0},"2026-11-17"),
- ("S20261100677",{1:50,2:10,9:2500,4:300},{"0430915E":9128.431,"0879426D":6274.891,"1086786Z":8701.756,"1333127X":8293.11},"2026-11-13"),
+ ("S20261100677",{1:50,2:10,9:2500,14:300},{"0430915E":9128.431,"0879426D":6274.891,"1086786Z":8701.756,"1333127X":8293.11},"2026-11-13"),
  ("S20261101673",{10:2,6:7},{"0879426D":775.0,"1086786Z":805.274,"1333127X":915.0,"1890938D":802.869,"1962692Z":730.755},"2026-11-13"),
  ("S20261008657",{2:100,6:5},{"0430915E":3233.111,"1086786Z":1971.155},"2026-10-29"),
- ("S20261101144",{5:10500,6:10,2:90,21:19,4:800,10:3},{"0430915E":39325.567,"1086786Z":19230.98,"1295596J":19003.006,"1333127X":28530.0,"1890938D":46080.846},"2026-11-13"),
+ ("S20261101144",{5:10500,6:10,2:90,21:19,10:3,14:800},{"0430915E":39325.567,"1086786Z":19230.98,"1295596J":19003.006,"1333127X":28530.0,"1890938D":46080.846},"2026-11-13"),
  ("S20260803471",{1:10},{"0879426D":150.0,"1890938D":600.95,"1962692Z":192.3},"2026-09-08"),
  ("S20260904081",{2:40,1:40,5:5000,4:200},{"0430915E":8954.155,"0722616T":7046.0,"0879426D":7250.0,"1295596J":4525.04,"1962692Z":5757.12},"2026-09-21"),
  ("S20260904087",{1:150,5:2000},{"0430915E":3203.064,"0722616T":2390.5,"0879426D":3000.0,"1444271W":5652.0,"1962692Z":2163.4},"2026-09-22"),
@@ -157,21 +172,21 @@ T=[
  ("S20261009433",{1:30},{"1962692Z":445.32,"0831410N":600.0,"1890938D":612.969,"1086786Z":649.02,"1403213J":690.0},"2026-10-29"),
  ("S20261102224",{1:100,13:100,5:800,10:5},{"0879426D":4010.0,"1086786Z":6009.5,"1890938D":4819.619,"1962692Z":3168.14},"2026-11-16"),
  ("S20261103072",{1:100},{"0430915E":901.425,"0879426D":1200.0,"1086786Z":1989.0,"1931525N":2994.04,"1962692Z":999.9},"2026-11-20"),
- ("S20261009980",{1:200,4:20,5:120},{"0722616T":1848.0,"1295596J":1888.906,"1962692Z":2038.422,"1498518V":2189.6,"0430915E":2338.897},"2026-11-18"),
+ ("S20261009980",{1:200,5:120,14:20},{"0722616T":1848.0,"1295596J":1888.906,"1962692Z":2038.422,"1498518V":2189.6,"0430915E":2338.897},"2026-11-18"),
  ("S20260900290",{1:20,2:20},{"1962692Z":528.84,"0430915E":697.102,"1766633R":1999.2},"2026-09-04"),
  ("S20260901340",{1:250},{"0430915E":1712.708,"1044599S":7437.5,"1295596J":1802.85,"1444271W":3570.0,"1962692Z":3004.75},"2026-09-16"),
- ("S20260904104",{5:3000,4:100,2:50,1:60},{"0722616T":3290.0,"0879426D":3869.925,"1295596J":3173.016,"1444271W":4308.0,"1962692Z":4219.859},"2026-09-16"),
+ ("S20260904104",{5:3000,2:50,1:60,4:100},{"0722616T":3290.0,"0879426D":3869.925,"1295596J":3173.016,"1444271W":4308.0,"1962692Z":4219.859},"2026-09-16"),
  ("S20260901498",{1:300},{"1962692Z":2307.6,"1086786Z":3450.0,"0879426D":3600.0,"B0467572016":4140.0,"1444271W":4284.0,"1890938D":5408.55,"1044599S":9000.0},"2026-09-18"),
  ("S20260901036",{1:300,6:40,10:2},{"0430915E":4483.087,"0879426D":5299.912,"1295596J":4903.744,"1333127X":6310.05,"1444271W":6307.0,"1498518V":4736.2,"1962692Z":4999.896},"2026-09-21"),
- ("S20260906178",{1:250,4:150,5:1500},{"1086786Z":4200.5,"0430915E":4519.144,"0879426D":4950.0,"1890938D":6940.973,"1882087M":9698.5},"2026-09-23"),
+ ("S20260906178",{1:250,5:1500,14:150},{"1086786Z":4200.5,"0430915E":4519.144,"0879426D":4950.0,"1890938D":6940.973,"1882087M":9698.5},"2026-09-23"),
  ("S20260905804",{13:700,1:20},{"1962692Z":4360.84,"1890938D":5829.215,"1295596J":7018.96},"2026-09-24"),
  ("S20261001053",{13:700,1:20},{"00477755":7466.6,"0430915E":5059.999,"0722616T":4308.0,"0879426D":5140.0,"1086786Z":7163.18,"1890938D":5829.215},"2026-10-16"),
- ("S20260904719",{1:20,4:30,5:1000},{"0430915E":1251.765,"0879426D":1020.0,"1086786Z":1874.95,"1962692Z":925.48},"2026-09-25"),
- ("S20260904168",{5:1000,4:200,13:50,6:3,9:200},{"0430915E":4891.733,"0879426D":3484.933,"1086786Z":4759.524,"1295596J":2870.137,"1962692Z":4099.921},"2026-09-30"),
+ ("S20260904719",{1:20,5:1000,4:30},{"0430915E":1251.765,"0879426D":1020.0,"1086786Z":1874.95,"1962692Z":925.48},"2026-09-25"),
+ ("S20260904168",{5:1000,13:50,6:3,9:200,4:200},{"0430915E":4891.733,"0879426D":3484.933,"1086786Z":4759.524,"1295596J":2870.137,"1962692Z":4099.921},"2026-09-30"),
  ("S20260906407",{1:20,2:10},{"1962692Z":456.722,"0879426D":479.991,"0430915E":570.903,"1890938D":793.254,"1474305E":1915.9},"2026-10-01"),
  ("S20260909716",{1:25,2:5},{"0430915E":480.76,"1283547K":1275.0,"1758081J":4035.0,"1962692Z":372.59},"2026-10-05"),
  ("S20260909605",{10:6,6:10},{"0430915E":1826.888,"1890938D":2091.306,"1962692Z":1670.64,"B24111752011":2262.0},"2026-10-07"),
- ("S20260909030",{2:100,13:50,4:50,5:1250},{"0430915E":4717.458,"0879426D":4099.981,"1086786Z":5047.98,"1295596J":3293.206,"1962692Z":3305.225},"2026-10-09"),
+ ("S20260909030",{2:100,13:50,5:1250,23:50},{"0430915E":4717.458,"0879426D":4099.981,"1086786Z":5047.98,"1295596J":3293.206,"1962692Z":3305.225},"2026-10-09"),
  ("S20261001414",{1:100,10:2},{"1086786Z":3124.94,"1890938D":3124.94,"1962692Z":2019.192},"2026-10-14"),
  ("S20261002227",{1:300},{"0430915E":9833.586,"1890938D":5414.55},"2026-10-26"),
  ("S20261006434",{13:150},{"1444271W":2499.0,"1890938D":1261.995},"2026-10-26"),
@@ -188,36 +203,59 @@ T=[
 
 # « c'est nous » : matricule fiscal de Tex Banner, confirmé par Hamma
 NOUS = "1086786Z"
+NOTE = "importé du dépouillement des cahiers des charges (déc. 2026)"
 
 
 def charger(st: Store, dry: bool = False) -> dict:
-    # 1. libellés d'articles
+    # 1. libellés d'articles ; ceux qui manquent (ex. 23) sont créés à leur id
+    existants = {a["id"] for a in st.articles()}
     for aid, label in ART.items():
-        if not dry:
-            st.set_article(aid, label)
+        if dry:
+            continue
+        if aid not in existants:
+            st.db.execute("INSERT INTO articles (id, label, unit) VALUES (?,?,?)",
+                          (aid, label, ""))
+            st.db.commit()
+        st.set_article(aid, label)
 
     # 2. marchés + montants
+    # Les nôtres (reconnus à la note) sont remis à jour s'ils ont changé ; un
+    # marché d'une autre origine sous le même avis n'est jamais touché.
+    deja = {(m["uid"], m["lot"] or ""): m for m in st.market_tenders() if m["uid"]}
     connus = st.market_keys()
-    cree = saute = 0
+    cree = saute = maj = 0
     conflits: list[dict] = []
     for tid, comp, bids, tdate in T:
         uid = f"consultation:{tid if tid.startswith('S') else 'S' + tid}:00"
+        items = {a: float(q) for a, q in comp.items()}
+        tender_id = None
         if (uid, "") in connus:
-            saute += 1
-            continue
+            m = deja.get((uid, ""))
+            if m is None or m.get("note") != NOTE:
+                saute += 1
+                continue
+            stocke = {int(a): float(q) for a, q in m["items"].items()}
+            montants = sorted(round(b["amount"], 3) for b in m["bids"])
+            if (stocke == items and m["tdate"] == tdate
+                    and montants == sorted(round(v, 3) for v in bids.values())):
+                saute += 1
+                continue
+            tender_id = m["id"]
         if dry:
-            cree += 1
+            maj += tender_id is not None
+            cree += tender_id is None
             continue
         r = st.save_market_tender(
-            ref=tid, buyer="", tdate=tdate,
-            items={a: q for a, q in comp.items()},
+            ref=tid, buyer="", tdate=tdate, items=items,
             bids=[{"name": N.get(reg, reg), "reg_no": reg, "amount": amt}
                   for reg, amt in bids.items()],
-            note="importé du dépouillement des cahiers des charges (déc. 2026)",
-            uid=uid, lot="")
+            note=NOTE, uid=uid, lot="", tender_id=tender_id)
         conflits.extend(r.get("conflicts") or [])
         connus.add((uid, ""))
-        cree += 1
+        if tender_id is None:
+            cree += 1
+        else:
+            maj += 1
 
     # 3. « c'est nous »
     if not dry:
@@ -225,7 +263,7 @@ def charger(st: Store, dry: bool = False) -> dict:
             if (c.get("reg_no") or "") == NOUS:
                 st.set_us(c["id"], True)
                 break
-    return {"cree": cree, "saute": saute, "conflits": conflits}
+    return {"cree": cree, "maj": maj, "saute": saute, "conflits": conflits}
 
 
 def main() -> int:
@@ -238,7 +276,8 @@ def main() -> int:
     try:
         r = charger(st, dry=a.dry_run)
         print(f"Base      : {cfg.db_path}")
-        print(f"Marchés   : {r['cree']} versé(s), {r['saute']} déjà présent(s)")
+        print(f"Marchés   : {r['cree']} versé(s), {r['maj']} mis à jour, "
+              f"{r['saute']} déjà à jour")
         print(f"Articles  : {len(ART)} libellés posés")
         print(f"Concurrents : {len(st.competitors())}")
         if r["conflits"]:
